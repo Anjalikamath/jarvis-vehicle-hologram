@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JARVIS Vehicle Hologram System</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:#000a0f;overflow:hidden;font-family:'Share Tech Mono',monospace;color:#00f5ff;cursor:crosshair}
+  #canvas3d{position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:1}
+  .scanlines{position:fixed;top:0;left:0;width:100%;height:100%;z-index:2;pointer-events:none;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,245,255,.015) 2px,rgba(0,245,255,.015) 4px)}
+  .scanlines::after{content:'';position:absolute;top:0;left:0;width:100%;height:100%;background:linear-gradient(180deg,transparent 0%,rgba(0,245,255,.04) 50%,transparent 100%);animation:scanMove 4s linear infinite}
+  @keyframes scanMove{0%{transform:translateY(-100%)}100%{transform:translateY(100%)}}
+  .vignette{position:fixed;top:0;left:0;width:100%;height:100%;z-index:2;pointer-events:none;background:radial-gradient(ellipse at center,transparent 50%,rgba(0,0,0,.7) 100%)}
+  .hud-panel{position:fixed;z-index:10;background:rgba(0,20,30,.85);border:1px solid rgba(0,245,255,.3);padding:12px 16px;font-size:11px;line-height:1.6;min-width:240px;backdrop-filter:blur(8px)}
+  .hud-panel::before{content:'';position:absolute;top:0;left:0;width:100%;height:2px;background:linear-gradient(90deg,transparent,#00f5ff,transparent)}
+  .hud-panel .title{font-family:'Orbitron',monospace;font-size:10px;font-weight:700;letter-spacing:3px;color:#00f5ff;margin-bottom:8px;text-transform:uppercase;border-bottom:1px solid rgba(0,245,255,.2);padding-bottom:6px}
+  .hud-panel .row{display:flex;justify-content:space-between;padding:2px 0}
+  .hud-panel .label{color:rgba(0,245,255,.5)} .hud-panel .value{color:#00f5ff;font-weight:bold}
+  .hud-panel .value.active{color:#00ff88;text-shadow:0 0 8px #00ff88}
+  .hud-panel .value.inactive{color:rgba(0,245,255,.3)}
+  .hud-panel .value.warning{color:#ffaa00;text-shadow:0 0 8px #ffaa00}
+  .hud-panel .value.critical{color:#ff3355;text-shadow:0 0 8px #ff3355}
+  #hud-systems{top:20px;left:20px} #hud-telemetry{top:20px;right:20px}
+  #hud-camera{bottom:20px;left:20px}
+  #hud-faults{bottom:20px;right:20px;max-height:280px;overflow-y:auto}
+  #hud-faults::-webkit-scrollbar{width:3px} #hud-faults::-webkit-scrollbar-thumb{background:#00f5ff}
+  #fault-clear:hover{color:#ff3355!important;text-shadow:0 0 6px rgba(255,51,85,.4)}
+  #header-title{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:10;font-family:'Orbitron',monospace;font-size:13px;font-weight:900;letter-spacing:8px;color:#00f5ff;text-shadow:0 0 20px rgba(0,245,255,.5);text-transform:uppercase;pointer-events:none}
+  #vehicle-selector{position:fixed;top:46px;left:50%;transform:translateX(-50%);z-index:12;display:flex;gap:0}
+  #vehicle-selector button{background:rgba(0,20,30,.9);border:1px solid rgba(0,245,255,.3);color:rgba(0,245,255,.5);font-family:'Orbitron',monospace;font-size:9px;letter-spacing:2px;padding:6px 20px;cursor:pointer;transition:all .3s;text-transform:uppercase}
+  #vehicle-selector button:first-child{border-radius:2px 0 0 2px}
+  #vehicle-selector button:last-child{border-radius:0 2px 2px 0}
+  #vehicle-selector button:not(:first-child){border-left:none}
+  #vehicle-selector button:hover{background:rgba(0,245,255,.1);color:#00f5ff}
+  #vehicle-selector button.active{background:rgba(0,245,255,.2);color:#00f5ff;border-color:#00f5ff;box-shadow:0 0 12px rgba(0,245,255,.25)}
+  #controls{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:10;display:flex;gap:8px;align-items:center}
+  .ctrl-btn{background:rgba(0,20,30,.9);border:1px solid rgba(0,245,255,.4);color:#00f5ff;font-family:'Orbitron',monospace;font-size:10px;letter-spacing:1px;padding:8px 16px;cursor:pointer;transition:all .3s;text-transform:uppercase}
+  .ctrl-btn:hover{background:rgba(0,245,255,.15);border-color:#00f5ff;box-shadow:0 0 15px rgba(0,245,255,.3),inset 0 0 15px rgba(0,245,255,.1)}
+  .ctrl-btn.active{background:rgba(0,245,255,.2);border-color:#00ff88;color:#00ff88;box-shadow:0 0 20px rgba(0,255,136,.3)}
+  .ctrl-btn.diagnose{border-color:#ffaa00;color:#ffaa00}
+  .ctrl-btn.diagnose:hover{background:rgba(255,170,0,.15);box-shadow:0 0 15px rgba(255,170,0,.3)}
+  .ctrl-btn:disabled{opacity:.25;cursor:not-allowed;pointer-events:none}
+  #rpm-control{display:flex;align-items:center;gap:8px;background:rgba(0,20,30,.9);border:1px solid rgba(0,245,255,.4);padding:6px 14px}
+  #rpm-control label{font-family:'Orbitron',monospace;font-size:9px;letter-spacing:1px;color:rgba(0,245,255,.6)}
+  #rpm-slider{-webkit-appearance:none;width:100px;height:3px;background:rgba(0,245,255,.2);outline:none}
+  #rpm-slider::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;background:#00f5ff;border-radius:50%;cursor:pointer;box-shadow:0 0 10px #00f5ff}
+  #rpm-value{font-family:'Orbitron',monospace;font-size:12px;font-weight:700;min-width:36px;text-align:right}
+  #info-panel{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:100;background:rgba(0,10,20,.95);border:1px solid rgba(0,245,255,.5);padding:24px 32px;min-width:340px;max-width:440px;display:none;backdrop-filter:blur(12px)}
+  #info-panel::before{content:'';position:absolute;top:0;left:0;width:100%;height:3px;background:linear-gradient(90deg,transparent,#00f5ff,transparent)}
+  #info-panel .info-title{font-family:'Orbitron',monospace;font-size:14px;font-weight:700;letter-spacing:3px;margin-bottom:12px;color:#00f5ff}
+  #info-panel .info-body{font-size:12px;line-height:1.8;color:rgba(0,245,255,.8)}
+  #info-panel .info-close{position:absolute;top:10px;right:14px;cursor:pointer;font-size:18px;color:rgba(0,245,255,.5);font-family:'Orbitron',monospace}
+  #info-panel .info-close:hover{color:#ff3355}
+  #info-panel .info-stat{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid rgba(0,245,255,.1)}
+  #scan-overlay{position:fixed;top:0;left:0;width:100%;height:100%;z-index:50;pointer-events:none;display:none}
+  #scan-overlay.active{display:block}
+  #scan-overlay .scan-line{position:absolute;left:0;width:100%;height:4px;background:linear-gradient(90deg,transparent 0%,#00f5ff 20%,#00ff88 50%,#00f5ff 80%,transparent 100%);box-shadow:0 0 30px #00f5ff,0 0 60px rgba(0,245,255,.3);animation:scanDown 2s ease-in-out}
+  @keyframes scanDown{0%{top:0;opacity:1}100%{top:100%;opacity:.3}}
+  #hover-label{position:fixed;z-index:20;pointer-events:none;display:none;font-family:'Orbitron',monospace;font-size:10px;letter-spacing:2px;color:#00f5ff;text-shadow:0 0 10px #00f5ff;background:rgba(0,10,20,.8);padding:4px 12px;border:1px solid rgba(0,245,255,.4)}
+</style>
+</head>
+<body>
+<canvas id="canvas3d"></canvas>
+<div class="scanlines"></div>
+<div class="vignette"></div>
+<div id="header-title">JARVIS // Vehicle Hologram Interface</div>
+<div id="vehicle-selector">
+  <button class="active" onclick="switchVehicle('sedan',this)">Sedan</button>
+  <button onclick="switchVehicle('truck',this)">Truck</button>
+  <button onclick="switchVehicle('motorcycle',this)">Motorcycle</button>
+</div>
+<div class="hud-panel" id="hud-systems">
+  <div class="title">◆ Systems Status</div>
+  <div class="row"><span class="label">Vehicle</span><span class="value active" id="sys-vehicle">Sedan</span></div>
+  <div class="row"><span class="label">Headlights</span><span class="value inactive" id="sys-headlights">Offline</span></div>
+  <div class="row"><span class="label">Brake Lights</span><span class="value inactive" id="sys-brakelights">Offline</span></div>
+  <div class="row" id="row-hood"><span class="label">Hood Status</span><span class="value inactive" id="sys-hood">Closed</span></div>
+  <div class="row"><span class="label">X-Ray Mode</span><span class="value inactive" id="sys-xray">Disabled</span></div>
+  <div class="row"><span class="label">SSE Link</span><span class="value active" id="sys-sse">Connected</span></div>
+</div>
+<div class="hud-panel" id="hud-telemetry">
+  <div class="title">◆ Telemetry</div>
+  <div class="row"><span class="label">Wheel RPM</span><span class="value" id="tel-rpm">0</span></div>
+  <div class="row"><span class="label">Speed (est.)</span><span class="value" id="tel-speed">0 km/h</span></div>
+  <div class="row"><span class="label">Tire Temp</span><span class="value" id="tel-tiretemp">22°C</span></div>
+  <div class="row"><span class="label">Brake Pressure</span><span class="value" id="tel-brakep">0 bar</span></div>
+  <div class="row"><span class="label">Power Draw</span><span class="value" id="tel-power">0.0 kW</span></div>
+  <div class="row"><span class="label">Uptime</span><span class="value" id="tel-uptime">00:00:00</span></div>
+</div>
+<div class="hud-panel" id="hud-camera">
+  <div class="title">◆ Camera / View</div>
+  <div class="row"><span class="label">Azimuth</span><span class="value" id="cam-az">0°</span></div>
+  <div class="row"><span class="label">Elevation</span><span class="value" id="cam-el">25°</span></div>
+  <div class="row"><span class="label">Distance</span><span class="value" id="cam-dist">8.0</span></div>
+  <div class="row"><span class="label">FOV</span><span class="value">60°</span></div>
+</div>
+<div class="hud-panel" id="hud-faults">
+  <div class="title" style="display:flex;justify-content:space-between;align-items:center;">
+    <span>◆ Diagnostic Log</span>
+    <span id="fault-clear" onclick="clearFaults()" style="cursor:pointer;font-size:9px;letter-spacing:1px;color:rgba(0,245,255,.35);display:none">[ CLEAR ]</span>
+  </div>
+  <div id="fault-list"><div class="row"><span class="label" style="color:rgba(0,245,255,.3)">No diagnostics run</span></div></div>
+</div>
+<div id="controls">
+  <button class="ctrl-btn" id="btn-headlights" onclick="toggleHeadlights()">Headlights</button>
+  <button class="ctrl-btn" id="btn-brakelights" onclick="toggleBrakelights()">Brake Lights</button>
+  <button class="ctrl-btn" id="btn-hood" onclick="toggleHood()">Hood</button>
+  <button class="ctrl-btn" id="btn-xray" onclick="toggleXray()">X-Ray</button>
+  <div id="rpm-control"><label>RPM</label><input type="range" id="rpm-slider" min="0" max="300" value="0" oninput="setRPM(this.value)"><span id="rpm-value">0</span></div>
+  <button class="ctrl-btn diagnose" id="btn-diagnose" onclick="runDiagnose()">⚠ Diagnose</button>
+</div>
+<div id="info-panel">
+  <span class="info-close" onclick="closeInfoPanel()">✕</span>
+  <div class="info-title" id="info-title"></div>
+  <div class="info-body" id="info-body"></div>
+</div>
+<div id="scan-overlay"><div class="scan-line"></div></div>
+<div id="hover-label"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+var localState={vehicle:'sedan',headlights:false,brakelights:false,hoodOpen:false,wheelRPM:0,xrayMode:false,faults:[]};
+var startTime=Date.now(), currentVehicle='sedan';
+var canvas=document.getElementById('canvas3d');
+var renderer=new THREE.WebGLRenderer({canvas:canvas,antialias:true,alpha:true});
+renderer.setSize(window.innerWidth,window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+var scene=new THREE.Scene();
+scene.fog=new THREE.FogExp2(0x000a0f,0.02);
+var camera=new THREE.PerspectiveCamera(60,window.innerWidth/window.innerHeight,0.1,100);
+
+// Orbit
+var orbitAz=Math.PI/4,orbitEl=0.4,orbitDist=8;
+var targetAz=orbitAz,targetEl=orbitEl,targetDist=orbitDist;
+var isDragging=false,dragMoved=false,prevMouse={x:0,y:0};
+canvas.addEventListener('mousedown',function(e){isDragging=true;dragMoved=false;prevMouse={x:e.clientX,y:e.clientY}});
+canvas.addEventListener('mousemove',function(e){if(isDragging){var dx=e.clientX-prevMouse.x,dy=e.clientY-prevMouse.y;if(Math.abs(dx)>2||Math.abs(dy)>2)dragMoved=true;targetAz-=dx*.005;targetEl+=dy*.005;targetEl=Math.max(-.5,Math.min(1.2,targetEl));prevMouse={x:e.clientX,y:e.clientY}}});
+canvas.addEventListener('mouseup',function(){isDragging=false});
+canvas.addEventListener('mouseleave',function(){isDragging=false;hoveredPart=null;hoverRing.visible=false;hoverRing2.visible=false;document.getElementById('hover-label').style.display='none';canvas.style.cursor='crosshair'});
+canvas.addEventListener('wheel',function(e){targetDist+=e.deltaY*.005;targetDist=Math.max(3,Math.min(15,targetDist))});
+canvas.addEventListener('touchstart',function(e){if(e.touches.length===1){isDragging=true;dragMoved=false;prevMouse={x:e.touches[0].clientX,y:e.touches[0].clientY}}});
+canvas.addEventListener('touchmove',function(e){e.preventDefault();if(e.touches.length===1&&isDragging){var dx=e.touches[0].clientX-prevMouse.x,dy=e.touches[0].clientY-prevMouse.y;if(Math.abs(dx)>2||Math.abs(dy)>2)dragMoved=true;targetAz-=dx*.005;targetEl+=dy*.005;targetEl=Math.max(-.5,Math.min(1.2,targetEl));prevMouse={x:e.touches[0].clientX,y:e.touches[0].clientY}}},{passive:false});
+canvas.addEventListener('touchend',function(){isDragging=false});
+
+function updateCamera(){
+  orbitAz+=(targetAz-orbitAz)*.08;orbitEl+=(targetEl-orbitEl)*.08;orbitDist+=(targetDist-orbitDist)*.08;
+  camera.position.x=Math.sin(orbitAz)*Math.cos(orbitEl)*orbitDist;
+  camera.position.y=Math.sin(orbitEl)*orbitDist+1;
+  camera.position.z=Math.cos(orbitAz)*Math.cos(orbitEl)*orbitDist;
+  camera.lookAt(0,0.5,0);
+  document.getElementById('cam-az').textContent=((orbitAz*180/Math.PI)%360).toFixed(1)+'°';
+  document.getElementById('cam-el').textContent=(orbitEl*180/Math.PI).toFixed(1)+'°';
+  document.getElementById('cam-dist').textContent=orbitDist.toFixed(1);
+}
+
+// Materials
+function wM(c,o){return new THREE.MeshBasicMaterial({color:c||0x00f5ff,wireframe:true,transparent:true,opacity:o===undefined?0.5:o,depthWrite:false})}
+function sM(c,o){return new THREE.MeshBasicMaterial({color:c||0x00f5ff,transparent:true,opacity:o===undefined?0.06:o,side:THREE.DoubleSide,depthWrite:false})}
+var CY=0x00f5ff,GR=0x00ff88,OR=0xffaa00,RD=0xff3355;
+
+// Scene objects
+var carGroup=new THREE.Group();
+scene.add(carGroup);
+var clickableParts=[],bodyParts=[],internalParts=[],wheelMeshes=[],headlightGroups=[],brakelightGroups=[];
+var hoodMesh=null,componentInfo={};
+
+// Ground
+scene.add(new THREE.GridHelper(20,40,0x003344,0x001a22));
+var groundRing=new THREE.Mesh(new THREE.RingGeometry(3.2,3.25,64),sM(CY,0.15));
+groundRing.rotation.x=-Math.PI/2;groundRing.position.y=0.01;scene.add(groundRing);
+// Particles
+var pCount=150,pGeo=new THREE.BufferGeometry(),pArr=new Float32Array(pCount*3);
+for(var i=0;i<pCount;i++){pArr[i*3]=(Math.random()-.5)*12;pArr[i*3+1]=Math.random()*5;pArr[i*3+2]=(Math.random()-.5)*12}
+pGeo.setAttribute('position',new THREE.BufferAttribute(pArr,3));
+var particles=new THREE.Points(pGeo,new THREE.PointsMaterial({color:CY,size:0.02,transparent:true,opacity:0.35}));
+scene.add(particles);
+// Hover rings
+var hoverRing=new THREE.Mesh(new THREE.RingGeometry(.35,.4,32),new THREE.MeshBasicMaterial({color:CY,transparent:true,opacity:.6,side:THREE.DoubleSide,depthWrite:false}));
+hoverRing.visible=false;scene.add(hoverRing);
+var hoverRing2=new THREE.Mesh(new THREE.RingGeometry(.45,.47,32),new THREE.MeshBasicMaterial({color:CY,transparent:true,opacity:.3,side:THREE.DoubleSide,depthWrite:false}));
+hoverRing2.visible=false;scene.add(hoverRing2);
+
+// ── Helpers ──
+function clearVehicle(){
+  while(carGroup.children.length>0)carGroup.remove(carGroup.children[0]);
+  clickableParts=[];bodyParts=[];internalParts=[];wheelMeshes=[];headlightGroups=[];brakelightGroups=[];
+  hoodMesh=null;componentInfo={};
+}
+function reg(name,mesh,isBody,isInternal){
+  mesh.userData.partName=name;
+  clickableParts.push(mesh);
+  if(isBody)bodyParts.push(mesh);
+  if(isInternal){internalParts.push(mesh);mesh.visible=false}
+  return mesh;
+}
+
+// ═══════════════════════════════════════════════
+// WHEEL: Uses a CylinderGeometry (short, wide = a disc/wheel shape).
+// Cylinder axis = Y by default.
+// We rotate it X=PI/2 so the axis goes along Z (the car's left-right axle).
+// To roll the wheel forward (along X), we increment rotation on Z.
+// BUT: if we rotate the mesh itself on X for orientation, then animating
+// rotation.z would fight with the existing rotation.
+// SOLUTION: Use a GROUP. The group is rotated x=PI/2 for orientation.
+// The cylinder mesh inside is UN-rotated. We animate the MESH's rotation.y
+// (which in local space = spinning around the cylinder's own axis = rolling).
+// ═══════════════════════════════════════════════
+function mkWheel(name,px,py,pz,r,w){
+  r=r||0.3; w=w||0.18;
+  var grp=new THREE.Group();
+  grp.position.set(px,py,pz);
+  grp.rotation.x=Math.PI/2;
+
+  // Tire (cylinder)
+  var tire=new THREE.Mesh(new THREE.CylinderGeometry(r,r,w,16,1),wM(CY,0.5));
+  grp.add(tire);
+
+  // Spokes — 5 lines from center to rim, makes rotation clearly visible at any speed
+  var spokeGroup=new THREE.Group();
+  for(var si=0;si<5;si++){
+    var angle=si*(Math.PI*2/5);
+    var spokeGeo=new THREE.BufferGeometry();
+    var verts=new Float32Array([0,0,0, Math.cos(angle)*r*0.85,0,Math.sin(angle)*r*0.85]);
+    spokeGeo.setAttribute('position',new THREE.BufferAttribute(verts,3));
+    var spoke=new THREE.Line(spokeGeo,new THREE.LineBasicMaterial({color:GR,transparent:true,opacity:0.6}));
+    spokeGroup.add(spoke);
+  }
+  grp.add(spokeGroup);
+
+  // Hub dot
+  var hub=new THREE.Mesh(new THREE.CylinderGeometry(r*0.12,r*0.12,w*0.6,6),wM(GR,0.6));
+  grp.add(hub);
+
+  carGroup.add(grp);
+  grp.userData.partName=name;
+  tire.userData.partName=name;
+  // Store all spinning parts
+  grp.userData.spinParts=[tire,spokeGroup,hub];
+  clickableParts.push(tire);
+  wheelMeshes.push(grp);
+  return grp;
+}
+
+function mkHeadlight(name,px,py,pz){
+  var grp=new THREE.Group();grp.position.set(px,py,pz);
+  var lens=new THREE.Mesh(new THREE.SphereGeometry(0.12,8,8),wM(CY,0.6));
+  lens.userData.partName=name;grp.add(lens);clickableParts.push(lens);
+  var g1=new THREE.Mesh(new THREE.SphereGeometry(0.22,8,8),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false}));
+  g1.userData.isGlow=true;grp.add(g1);
+  var g2=new THREE.Mesh(new THREE.SphereGeometry(0.4,6,6),new THREE.MeshBasicMaterial({color:0xccffff,transparent:true,opacity:0,depthWrite:false}));
+  g2.userData.isGlow=true;grp.add(g2);
+  var beam=new THREE.Mesh(new THREE.ConeGeometry(0.8,3.5,10,1,true),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,side:THREE.DoubleSide,depthWrite:false}));
+  beam.rotation.z=-Math.PI/2;beam.position.x=2;beam.userData.isBeam=true;grp.add(beam);
+  carGroup.add(grp);grp.userData.partName=name;headlightGroups.push(grp);
+  return grp;
+}
+function mkBrakelight(name,px,py,pz){
+  var grp=new THREE.Group();grp.position.set(px,py,pz);
+  var lens=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.15,0.25,1,1,1),wM(RD,0.35));
+  lens.userData.partName=name;grp.add(lens);clickableParts.push(lens);
+  var g1=new THREE.Mesh(new THREE.SphereGeometry(0.3,6,6),new THREE.MeshBasicMaterial({color:0xff3355,transparent:true,opacity:0,depthWrite:false}));
+  g1.userData.isGlow=true;grp.add(g1);
+  var g2=new THREE.Mesh(new THREE.SphereGeometry(0.5,6,6),new THREE.MeshBasicMaterial({color:0xff1133,transparent:true,opacity:0,depthWrite:false}));
+  g2.userData.isGlow=true;grp.add(g2);
+  carGroup.add(grp);grp.userData.partName=name;brakelightGroups.push(grp);
+  return grp;
+}
+
+// ═══════ SEDAN ═══════
+function buildSedan(){
+  clearVehicle();
+  var m,mf;
+  m=new THREE.Mesh(new THREE.BoxGeometry(4.4,0.5,1.8,1,1,1),wM(CY,0.4));m.position.set(0,0.45,0);carGroup.add(m);reg('Body Shell',m,true);
+  mf=new THREE.Mesh(new THREE.BoxGeometry(4.4,0.5,1.8,1,1,1),sM(CY,0.04));mf.position.copy(m.position);carGroup.add(mf);bodyParts.push(mf);
+  m=new THREE.Mesh(new THREE.BoxGeometry(2,0.65,1.6,1,1,1),wM(CY,0.35));m.position.set(-0.2,1.02,0);carGroup.add(m);reg('Cabin',m,true);
+  mf=new THREE.Mesh(new THREE.BoxGeometry(2,0.65,1.6,1,1,1),sM(CY,0.03));mf.position.copy(m.position);carGroup.add(mf);bodyParts.push(mf);
+  m=new THREE.Mesh(new THREE.PlaneGeometry(1.5,0.7,1,1),wM(0x44ddff,0.3));m.position.set(0.7,1.05,0);m.rotation.y=Math.PI/2;m.rotation.x=0.25;carGroup.add(m);reg('Windshield',m,true);
+  m=new THREE.Mesh(new THREE.PlaneGeometry(1.4,0.55,1,1),wM(0x44ddff,0.3));m.position.set(-1.15,1.0,0);m.rotation.y=Math.PI/2;m.rotation.x=-0.2;carGroup.add(m);reg('Rear Window',m,true);
+  hoodMesh=new THREE.Mesh(new THREE.BoxGeometry(1.3,0.06,1.6,1,1,1),wM(CY,0.55));hoodMesh.position.set(1.45,0.72,0);carGroup.add(hoodMesh);reg('Hood',hoodMesh,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.9,0.06,1.6,1,1,1),wM(CY,0.45));m.position.set(-1.65,0.72,0);carGroup.add(m);reg('Trunk',m,true);
+  mkWheel('Wheel FL',1.35,0.3,0.85);mkWheel('Wheel FR',1.35,0.3,-0.85);
+  mkWheel('Wheel RL',-1.35,0.3,0.85);mkWheel('Wheel RR',-1.35,0.3,-0.85);
+  mkHeadlight('Headlight L',2.2,0.6,0.45);mkHeadlight('Headlight R',2.2,0.6,-0.45);
+  mkBrakelight('Brake Light L',-2.18,0.6,0.5);mkBrakelight('Brake Light R',-2.18,0.6,-0.5);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.08,0.14,1,1,1),wM(CY,0.5));m.position.set(0.6,0.95,0.95);carGroup.add(m);reg('Mirror L',m,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.08,0.14,1,1,1),wM(CY,0.5));m.position.set(0.6,0.95,-0.95);carGroup.add(m);reg('Mirror R',m,true);
+  // Internals
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.9,0.45,0.8,1,1,1),wM(GR,0.7));m.position.set(1.3,0.6,0);carGroup.add(m);reg('Engine',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.4,1.0,1,1,1),wM(0x44ddff,0.6));m.position.set(2,0.55,0);carGroup.add(m);reg('Radiator',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.2,1.2,1,1,1),wM(OR,0.7));m.position.set(0,0.3,0);carGroup.add(m);reg('Battery',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.35,0.3,0.4,1,1,1),wM(OR,0.6));m.position.set(0.55,0.4,0);carGroup.add(m);reg('Transmission',m,false,true);
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,2.6,6),wM(GR,0.5));m.position.set(0,0.28,0);m.rotation.z=Math.PI/2;carGroup.add(m);reg('Drive Shaft',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.6,0.15,0.8,1,1,1),wM(RD,0.5));m.position.set(-1.3,0.25,0);carGroup.add(m);reg('Fuel Tank',m,false,true);
+  componentInfo={'Body Shell':{desc:'Unibody steel sedan chassis',specs:{Material:'High-strength steel',Weight:'320 kg'}},'Cabin':{desc:'5-passenger cabin',specs:{Seats:'5',Airbags:'8'}},'Hood':{desc:'Engine bay access panel',specs:{Status:function(){return localState.hoodOpen?'OPEN':'CLOSED'},Material:'Aluminum'}},'Trunk':{desc:'Rear cargo compartment',specs:{Volume:'480L'}},'Windshield':{desc:'Laminated safety glass',specs:{Type:'3-ply laminate'}},'Rear Window':{desc:'Tempered glass with defroster',specs:{Defrost:'280W'}},'Wheel FL':{desc:'Front-left wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'225/50 R17'}},'Wheel FR':{desc:'Front-right wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'225/50 R17'}},'Wheel RL':{desc:'Rear-left wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'225/50 R17'}},'Wheel RR':{desc:'Rear-right wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'225/50 R17'}},'Headlight L':{desc:'Left LED headlight',specs:{Status:function(){return localState.headlights?'ACTIVE':'OFF'}}},'Headlight R':{desc:'Right LED headlight',specs:{Status:function(){return localState.headlights?'ACTIVE':'OFF'}}},'Brake Light L':{desc:'Left brake light',specs:{Status:function(){return localState.brakelights?'ACTIVE':'OFF'}}},'Brake Light R':{desc:'Right brake light',specs:{Status:function(){return localState.brakelights?'ACTIVE':'OFF'}}},'Mirror L':{desc:'Left side mirror',specs:{BSM:'Radar'}},'Mirror R':{desc:'Right side mirror',specs:{BSM:'Radar'}},'Engine':{desc:'2.0L turbo inline-4',specs:{Power:'252 hp',Torque:'370 Nm'}},'Radiator':{desc:'Aluminum radiator',specs:{Capacity:'7.5L'}},'Battery':{desc:'48V mild hybrid battery',specs:{Capacity:'0.9 kWh'}},'Transmission':{desc:'8-speed automatic',specs:{Type:'8AT'}},'Drive Shaft':{desc:'Steel drive shaft',specs:{Material:'Steel'}},'Fuel Tank':{desc:'55L fuel tank',specs:{Capacity:'55L'}}};
+}
+
+// ═══════ TRUCK ═══════
+function buildTruck(){
+  clearVehicle();
+  var m,mf;
+  m=new THREE.Mesh(new THREE.BoxGeometry(5.2,0.65,2.0,1,1,1),wM(CY,0.4));m.position.set(0,0.52,0);carGroup.add(m);reg('Frame',m,true);
+  mf=new THREE.Mesh(new THREE.BoxGeometry(5.2,0.65,2.0,1,1,1),sM(CY,0.04));mf.position.copy(m.position);carGroup.add(mf);bodyParts.push(mf);
+  m=new THREE.Mesh(new THREE.BoxGeometry(1.8,0.9,1.9,1,1,1),wM(CY,0.4));m.position.set(0.8,1.35,0);carGroup.add(m);reg('Cabin',m,true);
+  mf=new THREE.Mesh(new THREE.BoxGeometry(1.8,0.9,1.9,1,1,1),sM(CY,0.03));mf.position.copy(m.position);carGroup.add(mf);bodyParts.push(mf);
+  m=new THREE.Mesh(new THREE.PlaneGeometry(1.7,0.8,1,1),wM(0x44ddff,0.3));m.position.set(1.6,1.35,0);m.rotation.y=Math.PI/2;m.rotation.x=0.12;carGroup.add(m);reg('Windshield',m,true);
+  hoodMesh=new THREE.Mesh(new THREE.BoxGeometry(1.0,0.08,1.8,1,1,1),wM(CY,0.55));hoodMesh.position.set(2.05,0.88,0);carGroup.add(hoodMesh);reg('Hood',hoodMesh,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.06,1.8,1,1,1),wM(CY,0.4));m.position.set(-1.5,0.85,0);carGroup.add(m);reg('Bed Floor',m,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.4,0.06,1,1,1),wM(CY,0.35));m.position.set(-1.5,1.05,0.9);carGroup.add(m);reg('Bed Side L',m,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(2.2,0.4,0.06,1,1,1),wM(CY,0.35));m.position.set(-1.5,1.05,-0.9);carGroup.add(m);reg('Bed Side R',m,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.4,1.8,1,1,1),wM(CY,0.35));m.position.set(-2.6,1.05,0);carGroup.add(m);reg('Tailgate',m,true);
+  mkWheel('Wheel FL',1.6,0.4,1.05,0.38,0.22);mkWheel('Wheel FR',1.6,0.4,-1.05,0.38,0.22);
+  mkWheel('Wheel RL',-1.6,0.4,1.05,0.38,0.22);mkWheel('Wheel RR',-1.6,0.4,-1.05,0.38,0.22);
+  mkHeadlight('Headlight L',2.6,0.75,0.55);mkHeadlight('Headlight R',2.6,0.75,-0.55);
+  mkBrakelight('Brake Light L',-2.6,0.75,0.55);mkBrakelight('Brake Light R',-2.6,0.75,-0.55);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.12,0.08,1,1,1),wM(CY,0.5));m.position.set(1.2,1.5,1.1);carGroup.add(m);reg('Mirror L',m,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.12,0.08,1,1,1),wM(CY,0.5));m.position.set(1.2,1.5,-1.1);carGroup.add(m);reg('Mirror R',m,true);
+  // Internals
+  m=new THREE.Mesh(new THREE.BoxGeometry(1.1,0.55,0.9,1,1,1),wM(GR,0.7));m.position.set(1.8,0.7,0);carGroup.add(m);reg('Diesel Engine',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.3,0.5,1,1,1),wM(OR,0.6));m.position.set(0.8,0.5,0);carGroup.add(m);reg('Transfer Case',m,false,true);
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,3.2,6),wM(GR,0.5));m.position.set(0,0.35,0);m.rotation.z=Math.PI/2;carGroup.add(m);reg('Drive Shaft',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.8,0.15,1.0,1,1,1),wM(RD,0.5));m.position.set(-1.0,0.3,0);carGroup.add(m);reg('Fuel Tank',m,false,true);
+  componentInfo={'Frame':{desc:'Ladder frame chassis',specs:{Type:'Ladder',Weight:'580 kg'}},'Cabin':{desc:'Extended cab',specs:{Seats:'4-5'}},'Hood':{desc:'Engine access panel',specs:{Status:function(){return localState.hoodOpen?'OPEN':'CLOSED'}}},'Windshield':{desc:'Laminated safety glass',specs:{Type:'Laminated'}},'Bed Floor':{desc:'Truck bed floor',specs:{Length:'6.5 ft'}},'Bed Side L':{desc:'Left bed wall',specs:{Material:'Steel'}},'Bed Side R':{desc:'Right bed wall',specs:{Material:'Steel'}},'Tailgate':{desc:'Tailgate with step',specs:{Latch:'Remote release'}},'Wheel FL':{desc:'Front-left LT wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'275/65 R18'}},'Wheel FR':{desc:'Front-right LT wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'275/65 R18'}},'Wheel RL':{desc:'Rear-left LT wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'275/65 R18'}},'Wheel RR':{desc:'Rear-right LT wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'275/65 R18'}},'Headlight L':{desc:'Left halogen headlight',specs:{Status:function(){return localState.headlights?'ACTIVE':'OFF'}}},'Headlight R':{desc:'Right halogen headlight',specs:{Status:function(){return localState.headlights?'ACTIVE':'OFF'}}},'Brake Light L':{desc:'Left brake light',specs:{Status:function(){return localState.brakelights?'ACTIVE':'OFF'}}},'Brake Light R':{desc:'Right brake light',specs:{Status:function(){return localState.brakelights?'ACTIVE':'OFF'}}},'Mirror L':{desc:'Left towing mirror',specs:{Type:'Telescoping'}},'Mirror R':{desc:'Right towing mirror',specs:{Type:'Telescoping'}},'Diesel Engine':{desc:'3.0L V6 turbo-diesel',specs:{Power:'280 hp',Torque:'620 Nm'}},'Transfer Case':{desc:'4WD transfer case',specs:{Modes:'2H/4H/4L'}},'Drive Shaft':{desc:'HD drive shaft',specs:{Material:'Steel'}},'Fuel Tank':{desc:'98L steel fuel tank',specs:{Capacity:'98L'}}};
+}
+
+// ═══════ MOTORCYCLE ═══════
+function buildMotorcycle(){
+  clearVehicle();
+  hoodMesh=null;
+  var m;
+  // Frame spine
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.04,1.8,6),wM(CY,0.55));m.position.set(0,0.65,0);m.rotation.z=0.85*Math.PI/2;carGroup.add(m);reg('Frame',m,false);
+  // Down tube
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.035,0.035,1.0,6),wM(CY,0.5));m.position.set(0.35,0.45,0);m.rotation.z=0.3;carGroup.add(m);reg('Down Tube',m,false);
+  // Subframe
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,1.2,6),wM(CY,0.45));m.position.set(-0.55,0.6,0);m.rotation.z=1.1*Math.PI/2;carGroup.add(m);reg('Subframe',m,false);
+  // Fuel tank — this is body (fades in xray to reveal stuff beneath)
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.6,0.22,0.35,1,1,1),wM(OR,0.55));m.position.set(0.15,0.88,0);m.rotation.z=0.15;carGroup.add(m);reg('Fuel Tank',m,true);
+  // Seat — body
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.7,0.08,0.3,1,1,1),wM(CY,0.4));m.position.set(-0.4,0.78,0);carGroup.add(m);reg('Seat',m,true);
+  // Engine
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.35,0.3,1,1,1),wM(GR,0.6));m.position.set(0.2,0.4,0);carGroup.add(m);reg('Engine',m,false);
+  // Exhaust
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.04,1.4,6),wM(OR,0.5));m.position.set(-0.25,0.28,0.22);m.rotation.z=Math.PI/2;carGroup.add(m);reg('Exhaust',m,false);
+  // Muffler
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,0.35,8),wM(OR,0.45));m.position.set(-0.95,0.28,0.22);m.rotation.z=Math.PI/2;carGroup.add(m);reg('Muffler',m,false);
+  // Fork tubes
+  for(var zi=0;zi<2;zi++){var zz=zi===0?0.08:-0.08;m=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,1.0,6),wM(CY,0.5));m.position.set(0.75,0.55,zz);m.rotation.z=0.25;carGroup.add(m)}
+  // Handlebar
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.65,6),wM(GR,0.6));m.position.set(0.65,1.05,0);m.rotation.x=Math.PI/2;carGroup.add(m);reg('Handlebar',m,false);
+  // Grips
+  for(var gi=0;gi<2;gi++){var gz=gi===0?0.35:-0.35;m=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,0.1,6),wM(GR,0.7));m.position.set(0.65,1.05,gz);m.rotation.x=Math.PI/2;carGroup.add(m)}
+  // Fenders — body (fade in xray)
+  m=new THREE.Mesh(new THREE.TorusGeometry(0.32,0.025,4,10,Math.PI*0.6),wM(CY,0.3));m.position.set(0.9,0.3,0);m.rotation.y=Math.PI/2;m.rotation.z=0.2;carGroup.add(m);bodyParts.push(m);
+  m=new THREE.Mesh(new THREE.TorusGeometry(0.32,0.025,4,10,Math.PI*0.5),wM(CY,0.3));m.position.set(-0.8,0.3,0);m.rotation.y=Math.PI/2;m.rotation.z=-0.3;carGroup.add(m);bodyParts.push(m);
+  // Swingarm
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.025,0.9,6),wM(CY,0.45));m.position.set(-0.5,0.35,0);m.rotation.z=Math.PI/2;carGroup.add(m);reg('Swingarm',m,false);
+  // Rear shock
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.4,6),wM(OR,0.5));m.position.set(-0.5,0.6,0.12);m.rotation.z=0.3;carGroup.add(m);reg('Rear Shock',m,false);
+  // Chain
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.9,0.015,0.015,1,1,1),wM(GR,0.4));m.position.set(-0.2,0.22,0);carGroup.add(m);reg('Chain',m,false);
+  // Wheels
+  mkWheel('Front Wheel',0.9,0.3,0,0.3,0.1);
+  mkWheel('Rear Wheel',-0.8,0.3,0,0.3,0.1);
+  // Lights
+  mkHeadlight('Headlight',0.95,0.7,0);
+  mkBrakelight('Tail Light',-1.05,0.6,0);
+  // Internals (only visible in xray)
+  m=new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.45,6),wM(GR,0.6));m.position.set(0.2,0.6,0);m.rotation.z=0.2;carGroup.add(m);reg('Throttle Cable',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.15,0.1,0.2,1,1,1),wM(OR,0.6));m.position.set(0.5,0.45,0);carGroup.add(m);reg('Stator',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.08,0.25,1,1,1),wM(RD,0.5));m.position.set(-0.1,0.5,0);carGroup.add(m);reg('ECU',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.12,0.06,0.15,1,1,1),wM(RD,0.5));m.position.set(0.35,0.35,0);carGroup.add(m);reg('Oil Filter',m,false,true);
+  m=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.12,0.2,1,1,1),wM(OR,0.5));m.position.set(0,0.35,-0.12);carGroup.add(m);reg('Rectifier',m,false,true);
+
+  componentInfo={'Frame':{desc:'CrMo trellis frame',specs:{Material:'CrMo steel',Weight:'12 kg'}},'Down Tube':{desc:'Engine mount tube',specs:{Material:'CrMo'}},'Subframe':{desc:'Rear subframe',specs:{Supports:'Seat + pegs'}},'Fuel Tank':{desc:'17L steel fuel tank',specs:{Capacity:'17L',Fuel:'Premium 95'}},'Seat':{desc:'Rider seat',specs:{Height:'810mm'}},'Engine':{desc:'649cc parallel twin',specs:{Power:'67 hp',Torque:'64 Nm'}},'Exhaust':{desc:'Stainless header',specs:{Material:'SS304'}},'Muffler':{desc:'End can muffler',specs:{dB:'75 dB'}},'Handlebar':{desc:'Aluminum handlebar',specs:{Width:'740mm'}},'Swingarm':{desc:'Box-section swingarm',specs:{Material:'Steel'}},'Rear Shock':{desc:'Mono-shock',specs:{Travel:'130mm'}},'Chain':{desc:'520 O-ring chain',specs:{Links:'112'}},'Front Wheel':{desc:'Front cast wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'120/70 ZR17'}},'Rear Wheel':{desc:'Rear cast wheel',specs:{RPM:function(){return localState.wheelRPM},Tire:'180/55 ZR17'}},'Headlight':{desc:'LED headlight',specs:{Status:function(){return localState.headlights?'ACTIVE':'OFF'}}},'Tail Light':{desc:'LED tail light',specs:{Status:function(){return localState.brakelights?'ACTIVE':'OFF'}}},'Throttle Cable':{desc:'Throttle cable set',specs:{Type:'Dual cable'}},'Stator':{desc:'Alternator stator',specs:{Output:'350W'}},'ECU':{desc:'Engine control unit',specs:{Type:'EFI'}},'Oil Filter':{desc:'Cartridge oil filter',specs:{Interval:'6,000 km'}},'Rectifier':{desc:'Voltage rectifier',specs:{Output:'14.2V'}}};
+}
+
+// Vehicle switch
+function switchVehicle(v,btn){
+  if(v===currentVehicle)return;
+  currentVehicle=v;
+  document.querySelectorAll('#vehicle-selector button').forEach(function(b){b.classList.remove('active')});
+  if(btn)btn.classList.add('active');
+  localState={vehicle:v,headlights:false,brakelights:false,hoodOpen:false,wheelRPM:0,xrayMode:false,faults:[]};
+  faultsDismissed=false;xrayFade=0;hoodAngle=0;
+  document.getElementById('rpm-slider').value=0;
+  document.getElementById('rpm-value').textContent='0';
+  closeInfoPanel();
+  document.getElementById('btn-hood').disabled=(v==='motorcycle');
+  document.getElementById('row-hood').style.display=(v==='motorcycle')?'none':'flex';
+  if(v==='sedan')buildSedan();else if(v==='truck')buildTruck();else buildMotorcycle();
+  fetch('/api/vehicle',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({vehicle:v})}).catch(function(){});
+  updateHUD();updateFaultLog();
+}
+
+// Raycaster
+var raycaster=new THREE.Raycaster(),mouse=new THREE.Vector2(),hoveredPart=null;
+canvas.addEventListener('mousemove',function(e){
+  if(isDragging){hoverRing.visible=false;hoverRing2.visible=false;document.getElementById('hover-label').style.display='none';return}
+  mouse.x=(e.clientX/window.innerWidth)*2-1;mouse.y=-(e.clientY/window.innerHeight)*2+1;
+  raycaster.setFromCamera(mouse,camera);
+  var hits=raycaster.intersectObjects(clickableParts,true);
+  if(hits.length>0){hoveredPart=hits[0].object.userData.partName||'Unknown';var pt=hits[0].point;hoverRing.position.copy(pt);hoverRing.lookAt(camera.position);hoverRing.visible=true;hoverRing2.position.copy(pt);hoverRing2.lookAt(camera.position);hoverRing2.visible=true;var lbl=document.getElementById('hover-label');lbl.textContent='[ '+hoveredPart.toUpperCase()+' ]';lbl.style.display='block';lbl.style.left=(e.clientX+20)+'px';lbl.style.top=(e.clientY-10)+'px';canvas.style.cursor='pointer'}
+  else{hoveredPart=null;hoverRing.visible=false;hoverRing2.visible=false;document.getElementById('hover-label').style.display='none';canvas.style.cursor='crosshair'}
+});
+canvas.addEventListener('click',function(e){if(e.target===canvas&&!dragMoved&&hoveredPart)openInfoPanel(hoveredPart)});
+
+function openInfoPanel(name){
+  var info=componentInfo[name]||{desc:'Data unavailable',specs:{}};
+  document.getElementById('info-title').textContent='◆ '+name.toUpperCase();
+  var h='<div style="margin-bottom:10px;color:rgba(0,245,255,.6)">'+info.desc+'</div>';
+  for(var k in info.specs){if(info.specs.hasOwnProperty(k)){var val=typeof info.specs[k]==='function'?info.specs[k]():info.specs[k];h+='<div class="info-stat"><span class="label">'+k+'</span><span class="value">'+val+'</span></div>'}}
+  document.getElementById('info-body').innerHTML=h;document.getElementById('info-panel').style.display='block';
+}
+function closeInfoPanel(){document.getElementById('info-panel').style.display='none'}
+
+// API
+function apiPut(ep,body){fetch('/api/'+ep,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(function(){})}
+function toggleHeadlights(){localState.headlights=!localState.headlights;apiPut('headlights',{on:localState.headlights})}
+function toggleBrakelights(){localState.brakelights=!localState.brakelights;apiPut('brakelights',{on:localState.brakelights})}
+function toggleHood(){if(currentVehicle==='motorcycle')return;localState.hoodOpen=!localState.hoodOpen;apiPut('hood',{open:localState.hoodOpen})}
+function toggleXray(){localState.xrayMode=!localState.xrayMode;apiPut('xray',{on:localState.xrayMode})}
+function setRPM(v){localState.wheelRPM=parseInt(v);document.getElementById('rpm-value').textContent=v;apiPut('wheels',{rpm:parseInt(v)})}
+
+var scanAnimActive=false,scanAnimStart=0;
+function runDiagnose(){
+  faultsDismissed=false;
+  document.getElementById('scan-overlay').classList.add('active');scanAnimActive=true;scanAnimStart=Date.now();
+  setTimeout(function(){document.getElementById('scan-overlay').classList.remove('active');scanAnimActive=false;
+    fetch('/api/diagnose',{method:'POST'}).then(function(r){return r.json()}).then(function(d){localState.faults=d.faults;updateFaultLog()}).catch(function(){});
+  },2200);
+}
+
+// SSE
+var faultsDismissed=false;
+function connectSSE(){
+  var es=new EventSource('/api/events');
+  es.onmessage=function(e){try{var s=JSON.parse(e.data);
+    if(s.vehicle&&s.vehicle!==currentVehicle){currentVehicle=s.vehicle;document.querySelectorAll('#vehicle-selector button').forEach(function(b){b.classList.toggle('active',b.textContent.toLowerCase()===s.vehicle)});if(s.vehicle==='sedan')buildSedan();else if(s.vehicle==='truck')buildTruck();else buildMotorcycle();document.getElementById('btn-hood').disabled=(s.vehicle==='motorcycle');document.getElementById('row-hood').style.display=(s.vehicle==='motorcycle')?'none':'flex'}
+    localState.headlights=s.headlights;localState.brakelights=s.brakelights;localState.hoodOpen=s.hoodOpen;localState.wheelRPM=s.wheelRPM;localState.xrayMode=s.xrayMode;
+    if(!faultsDismissed)localState.faults=s.faults||[];
+    document.getElementById('rpm-slider').value=localState.wheelRPM;document.getElementById('rpm-value').textContent=localState.wheelRPM;
+    updateHUD();updateFaultLog();
+  }catch(ex){}};
+  es.onerror=function(){document.getElementById('sys-sse').textContent='Reconnecting...';document.getElementById('sys-sse').className='value warning';setTimeout(function(){es.close();connectSSE()},2000)};
+  es.onopen=function(){document.getElementById('sys-sse').textContent='Connected';document.getElementById('sys-sse').className='value active'};
+}
+connectSSE();
+
+// HUD
+function updateHUD(){
+  function ss(id,on,onT,offT){var el=document.getElementById(id);el.textContent=on?(onT||'Active'):(offT||'Offline');el.className='value '+(on?'active':'inactive')}
+  document.getElementById('sys-vehicle').textContent=currentVehicle.charAt(0).toUpperCase()+currentVehicle.slice(1);
+  ss('sys-headlights',localState.headlights);ss('sys-brakelights',localState.brakelights);
+  ss('sys-hood',localState.hoodOpen,'Open','Closed');ss('sys-xray',localState.xrayMode,'Enabled','Disabled');
+  document.getElementById('btn-headlights').classList.toggle('active',localState.headlights);
+  document.getElementById('btn-brakelights').classList.toggle('active',localState.brakelights);
+  document.getElementById('btn-hood').classList.toggle('active',localState.hoodOpen);
+  document.getElementById('btn-xray').classList.toggle('active',localState.xrayMode);
+  var rpm=localState.wheelRPM;
+  document.getElementById('tel-rpm').textContent=rpm;document.getElementById('tel-rpm').className='value'+(rpm>200?' warning':rpm>0?' active':'');
+  document.getElementById('tel-speed').textContent=(rpm*0.191).toFixed(0)+' km/h';
+  document.getElementById('tel-tiretemp').textContent=(22+rpm*0.15).toFixed(0)+'°C';
+  document.getElementById('tel-brakep').textContent=(localState.brakelights?(35+Math.random()*5).toFixed(1):'0')+' bar';
+  document.getElementById('tel-power').textContent=(rpm*0.05+(localState.headlights?0.3:0)).toFixed(1)+' kW';
+  var el=Math.floor((Date.now()-startTime)/1000);
+  document.getElementById('tel-uptime').textContent=String(Math.floor(el/3600)).padStart(2,'0')+':'+String(Math.floor((el%3600)/60)).padStart(2,'0')+':'+String(el%60).padStart(2,'0');
+}
+function updateFaultLog(){
+  var c=document.getElementById('fault-list'),cb=document.getElementById('fault-clear');
+  if(!localState.faults||!localState.faults.length){c.innerHTML='<div class="row"><span class="label" style="color:rgba(0,245,255,.3)">No diagnostics run</span></div>';cb.style.display='none';return}
+  cb.style.display='inline';
+  c.innerHTML=localState.faults.map(function(f){var sc=f.severity==='CRITICAL'?'critical':f.severity==='WARNING'?'warning':'';
+    return '<div style="margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid rgba(0,245,255,.1)"><div class="row"><span class="value" style="font-size:11px">'+f.component+'</span><span class="value '+sc+'" style="font-size:9px">'+f.severity+'</span></div><div style="font-size:10px;color:rgba(0,245,255,.5);margin-top:3px">'+f.message+'</div><div style="font-size:9px;color:rgba(0,245,255,.3);margin-top:2px">→ '+f.remediation+'</div></div>'}).join('');
+}
+function clearFaults(){localState.faults=[];faultsDismissed=true;updateFaultLog()}
+
+// ─── ANIMATION ───
+var hoodAngle=0,xrayFade=0;
+function animate(){
+  requestAnimationFrame(animate);
+  var t=Date.now()*0.001;
+  updateCamera();
+
+  // WHEEL SPIN: Scale visual speed so rotation stays perceptible even at 300 RPM.
+  // Linear up to 80 RPM, then logarithmic scaling so max visual speed ~18°/frame.
+  // 5 spokes at 72° spacing means up to ~35°/frame is distinguishable, but
+  // we keep it lower for a smooth look.
+  var rawRPM=localState.wheelRPM;
+  var visualRPM=rawRPM<=80?rawRPM:80+Math.log(1+(rawRPM-80)/30)*40;
+  var ws=visualRPM*(Math.PI*2/60)*0.016;
+  for(var wi=0;wi<wheelMeshes.length;wi++){
+    var parts=wheelMeshes[wi].userData.spinParts;
+    if(parts){for(var wp=0;wp<parts.length;wp++){parts[wp].rotation.y+=ws}}
+  }
+
+  // Hood
+  if(hoodMesh){
+    var tgtH=localState.hoodOpen?0.8:0;hoodAngle+=(tgtH-hoodAngle)*0.05;
+    hoodMesh.rotation.z=hoodAngle;
+    if(currentVehicle==='truck'){hoodMesh.position.y=0.88+Math.sin(hoodAngle)*0.35;hoodMesh.position.x=2.05-(1-Math.cos(hoodAngle))*0.3}
+    else{hoodMesh.position.y=0.72+Math.sin(hoodAngle)*0.35;hoodMesh.position.x=1.45-(1-Math.cos(hoodAngle))*0.3}
+  }
+
+  // Headlights
+  for(var hi=0;hi<headlightGroups.length;hi++){var hl=headlightGroups[hi];for(var hj=0;hj<hl.children.length;hj++){var ch=hl.children[hj];
+    if(ch.userData.isGlow){ch.visible=localState.headlights;if(localState.headlights){ch.material.opacity=ch.geometry.parameters.radius>0.25?0.12+Math.sin(t*2)*0.04:0.7+Math.sin(t*3)*0.2;ch.scale.setScalar(1+Math.sin(t*4)*0.05)}}
+    if(ch.userData.isBeam){ch.visible=localState.headlights;if(localState.headlights)ch.material.opacity=0.08+Math.sin(t*2)*0.02}
+  }}
+
+  // Brakelights
+  for(var bi=0;bi<brakelightGroups.length;bi++){var bl=brakelightGroups[bi];for(var bj=0;bj<bl.children.length;bj++){var bc=bl.children[bj];
+    if(bc.userData.isGlow){bc.visible=localState.brakelights;if(localState.brakelights){bc.material.opacity=bc.geometry.parameters.radius>0.4?0.08+Math.sin(t*3)*0.03:0.6+Math.sin(t*5)*0.15;bc.scale.setScalar(1+Math.sin(t*6)*0.08)}}
+  }}
+
+  // X-Ray
+  var tgtX=localState.xrayMode?1:0;
+  xrayFade+=(tgtX-xrayFade)*0.04;
+  for(var xi=0;xi<bodyParts.length;xi++){var bp=bodyParts[xi];if(bp.material){var baseOp=bp.material.wireframe?0.5:0.06;bp.material.opacity=baseOp*(1-xrayFade*0.85)}}
+  for(var xj=0;xj<internalParts.length;xj++){var ip=internalParts[xj];ip.visible=xrayFade>0.05;if(ip.material)ip.material.opacity=(ip.material.wireframe?0.7:0.2)*xrayFade}
+
+  // Scan anim
+  if(scanAnimActive){var prog=(Date.now()-scanAnimStart)/2200;for(var si=0;si<carGroup.children.length;si++){var sc=carGroup.children[si];if(sc.material&&sc.material.wireframe)sc.material.opacity=0.3+Math.sin(prog*Math.PI*6)*0.4}}
+
+  // Hover rings
+  if(hoverRing.visible){hoverRing.rotation.z+=0.02;hoverRing2.rotation.z-=0.015;hoverRing.material.opacity=0.4+Math.sin(t*4)*0.2}
+  // Particles
+  var pp=particles.geometry.attributes.position.array;
+  for(var pi=0;pi<pCount;pi++){pp[pi*3+1]+=0.002;if(pp[pi*3+1]>5)pp[pi*3+1]=0}
+  particles.geometry.attributes.position.needsUpdate=true;
+  groundRing.material.opacity=0.1+Math.sin(t*2)*0.05;
+  updateHUD();
+  renderer.render(scene,camera);
+}
+
+buildSedan();
+animate();
+window.addEventListener('resize',function(){camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setSize(window.innerWidth,window.innerHeight)});
+window.addEventListener('keydown',function(e){if(e.key==='Escape')closeInfoPanel()});
+</script>
+</body>
+</html>
