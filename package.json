@@ -1,0 +1,1 @@
+{   "name": "jarvis-vehicle-hologram",   "version": "4.0.0",   "description": "JARVIS-style 3D holographic vehicle visualization",   "main": "server.js",   "scripts": {     "start": "node server.js"   },   "engines": {     "node": ">=18.0.0"   } }
