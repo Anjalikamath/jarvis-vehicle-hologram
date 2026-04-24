@@ -133,10 +133,11 @@ const server = http.createServer(async (req, res) => {
   res.end(JSON.stringify({ error: 'Not found' }));
 });
 
-server.listen(3000, () => {
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => {
   console.log(`\n  ╔══════════════════════════════════════════╗`);
   console.log(`  ║  JARVIS Vehicle Hologram System v4.0     ║`);
-  console.log(`  ║  Server: http://localhost:3000            ║`);
+  console.log(`  ║  Server: http://localhost:${PORT}            ║`);
   console.log(`  ║  Vehicles: sedan, truck, motorcycle       ║`);
   console.log(`  ╚══════════════════════════════════════════╝\n`);
 });

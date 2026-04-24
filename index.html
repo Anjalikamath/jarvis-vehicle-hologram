@@ -35,6 +35,22 @@
   #vehicle-selector button:not(:first-child){border-left:none}
   #vehicle-selector button:hover{background:rgba(0,245,255,.1);color:#00f5ff}
   #vehicle-selector button.active{background:rgba(0,245,255,.2);color:#00f5ff;border-color:#00f5ff;box-shadow:0 0 12px rgba(0,245,255,.25)}
+
+  /* JARVIS ticker */
+  #jarvis-ticker{position:fixed;top:72px;left:50%;transform:translateX(-50%);z-index:11;font-family:'Share Tech Mono',monospace;font-size:11px;color:rgba(0,245,255,.7);pointer-events:none;text-align:center;min-width:400px;height:20px;overflow:hidden}
+  #jarvis-ticker .msg{opacity:0;animation:tickerFade 3.5s ease-out forwards;white-space:nowrap}
+  @keyframes tickerFade{0%{opacity:0}10%{opacity:1}75%{opacity:1}100%{opacity:0}}
+  #jarvis-ticker .msg .prefix{color:rgba(0,245,255,.35);margin-right:6px}
+
+  /* Drive mode button */
+  .ctrl-btn.drive{border-color:#00ff88;color:#00ff88}
+  .ctrl-btn.drive:hover{background:rgba(0,255,136,.15);box-shadow:0 0 15px rgba(0,255,136,.3)}
+  .ctrl-btn.drive.active{background:rgba(0,255,136,.2);border-color:#00ff88;color:#00ff88;box-shadow:0 0 20px rgba(0,255,136,.4);animation:drivePulse 2s ease-in-out infinite}
+  @keyframes drivePulse{0%,100%{box-shadow:0 0 15px rgba(0,255,136,.3)}50%{box-shadow:0 0 25px rgba(0,255,136,.5)}}
+
+  /* Voice toggle */
+  .ctrl-btn.voice{border-color:rgba(0,245,255,.4);color:rgba(0,245,255,.5)}
+  .ctrl-btn.voice.on{border-color:#00ff88;color:#00ff88;text-shadow:0 0 6px rgba(0,255,136,.4)}
   #controls{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:10;display:flex;gap:8px;align-items:center}
   .ctrl-btn{background:rgba(0,20,30,.9);border:1px solid rgba(0,245,255,.4);color:#00f5ff;font-family:'Orbitron',monospace;font-size:10px;letter-spacing:1px;padding:8px 16px;cursor:pointer;transition:all .3s;text-transform:uppercase}
   .ctrl-btn:hover{background:rgba(0,245,255,.15);border-color:#00f5ff;box-shadow:0 0 15px rgba(0,245,255,.3),inset 0 0 15px rgba(0,245,255,.1)}
@@ -71,6 +87,7 @@
   <button onclick="switchVehicle('truck',this)">Truck</button>
   <button onclick="switchVehicle('motorcycle',this)">Motorcycle</button>
 </div>
+<div id="jarvis-ticker"></div>
 <div class="hud-panel" id="hud-systems">
   <div class="title">◆ Systems Status</div>
   <div class="row"><span class="label">Vehicle</span><span class="value active" id="sys-vehicle">Sedan</span></div>
@@ -110,6 +127,8 @@
   <button class="ctrl-btn" id="btn-xray" onclick="toggleXray()">X-Ray</button>
   <div id="rpm-control"><label>RPM</label><input type="range" id="rpm-slider" min="0" max="300" value="0" oninput="setRPM(this.value)"><span id="rpm-value">0</span></div>
   <button class="ctrl-btn diagnose" id="btn-diagnose" onclick="runDiagnose()">⚠ Diagnose</button>
+  <button class="ctrl-btn drive" id="btn-drive" onclick="toggleDriveMode()">▶ Drive</button>
+  <button class="ctrl-btn voice" id="voice-toggle" onclick="toggleVoice()">🔇 Voice</button>
 </div>
 <div id="info-panel">
   <span class="info-close" onclick="closeInfoPanel()">✕</span>
@@ -379,6 +398,7 @@ function buildMotorcycle(){
 // Vehicle switch
 function switchVehicle(v,btn){
   if(v===currentVehicle)return;
+  if(driveActive)stopDrive();
   currentVehicle=v;
   document.querySelectorAll('#vehicle-selector button').forEach(function(b){b.classList.remove('active')});
   if(btn)btn.classList.add('active');
@@ -392,6 +412,7 @@ function switchVehicle(v,btn){
   if(v==='sedan')buildSedan();else if(v==='truck')buildTruck();else buildMotorcycle();
   fetch('/api/vehicle',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({vehicle:v})}).catch(function(){});
   updateHUD();updateFaultLog();
+  jarvis('Vehicle profile loaded: '+v.charAt(0).toUpperCase()+v.slice(1)+'. All subsystems initialized.');
 }
 
 // Raycaster
@@ -417,19 +438,256 @@ function closeInfoPanel(){document.getElementById('info-panel').style.display='n
 
 // API
 function apiPut(ep,body){fetch('/api/'+ep,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).catch(function(){})}
-function toggleHeadlights(){localState.headlights=!localState.headlights;apiPut('headlights',{on:localState.headlights})}
-function toggleBrakelights(){localState.brakelights=!localState.brakelights;apiPut('brakelights',{on:localState.brakelights})}
-function toggleHood(){if(currentVehicle==='motorcycle')return;localState.hoodOpen=!localState.hoodOpen;apiPut('hood',{open:localState.hoodOpen})}
-function toggleXray(){localState.xrayMode=!localState.xrayMode;apiPut('xray',{on:localState.xrayMode})}
+function toggleHeadlights(){localState.headlights=!localState.headlights;apiPut('headlights',{on:localState.headlights});jarvis(localState.headlights?'Headlight array engaged, sir.':'Headlight array powered down.')}
+function toggleBrakelights(){localState.brakelights=!localState.brakelights;apiPut('brakelights',{on:localState.brakelights});jarvis(localState.brakelights?'Brake light circuit active. Pressure nominal.':'Brake light circuit disengaged.')}
+function toggleHood(){if(currentVehicle==='motorcycle')return;localState.hoodOpen=!localState.hoodOpen;apiPut('hood',{open:localState.hoodOpen});jarvis(localState.hoodOpen?'Hood latch released. Engine bay accessible.':'Hood secured. Latch engaged.')}
+function toggleXray(){localState.xrayMode=!localState.xrayMode;apiPut('xray',{on:localState.xrayMode});jarvis(localState.xrayMode?'X-Ray mode enabled. Rendering internal subsystems.':'X-Ray mode disabled. Restoring exterior shell.')}
 function setRPM(v){localState.wheelRPM=parseInt(v);document.getElementById('rpm-value').textContent=v;apiPut('wheels',{rpm:parseInt(v)})}
 
 var scanAnimActive=false,scanAnimStart=0;
 function runDiagnose(){
   faultsDismissed=false;
+  jarvis('Initiating full vehicle diagnostic sweep...');
   document.getElementById('scan-overlay').classList.add('active');scanAnimActive=true;scanAnimStart=Date.now();
   setTimeout(function(){document.getElementById('scan-overlay').classList.remove('active');scanAnimActive=false;
-    fetch('/api/diagnose',{method:'POST'}).then(function(r){return r.json()}).then(function(d){localState.faults=d.faults;updateFaultLog()}).catch(function(){});
+    fetch('/api/diagnose',{method:'POST'}).then(function(r){return r.json()}).then(function(d){
+      localState.faults=d.faults;updateFaultLog();
+      var crits=d.faults.filter(function(f){return f.severity==='CRITICAL'}).length;
+      var warns=d.faults.filter(function(f){return f.severity==='WARNING'}).length;
+      if(crits>0)jarvis('Diagnostic complete. '+crits+' critical fault'+(crits>1?'s':'')+' detected. Recommend immediate attention.');
+      else if(warns>0)jarvis('Scan complete. '+warns+' warning'+(warns>1?'s':'')+' flagged. Review at your convenience, sir.');
+      else jarvis('All systems nominal. No anomalies detected.');
+    }).catch(function(){});
   },2200);
+}
+
+// ─── JARVIS Ticker + Voice ───
+var tickerQueue=[];
+var tickerBusy=false;
+var voiceEnabled=false;
+var jarvisVoice=null;
+
+// Pick the best available voice — prefer a British English male voice for the JARVIS feel
+function pickJarvisVoice(){
+  if(!('speechSynthesis' in window))return null;
+  var voices=window.speechSynthesis.getVoices();
+  if(!voices.length)return null;
+  // Preference order: British English male > any English male > any English > default
+  var pref=['Daniel','James','George','Oliver','Arthur','English United Kingdom','en-GB','en_GB'];
+  for(var p=0;p<pref.length;p++){
+    for(var v=0;v<voices.length;v++){
+      if(voices[v].name.indexOf(pref[p])!==-1||voices[v].lang.indexOf(pref[p])!==-1)return voices[v];
+    }
+  }
+  // Fallback: any English voice
+  for(var v=0;v<voices.length;v++){
+    if(voices[v].lang.indexOf('en')===0)return voices[v];
+  }
+  return voices[0];
+}
+
+// Voices load async in some browsers
+if('speechSynthesis' in window){
+  jarvisVoice=pickJarvisVoice();
+  if(window.speechSynthesis.onvoiceschanged!==undefined){
+    window.speechSynthesis.onvoiceschanged=function(){jarvisVoice=pickJarvisVoice()};
+  }
+}
+
+function toggleVoice(){
+  voiceEnabled=!voiceEnabled;
+  var btn=document.getElementById('voice-toggle');
+  if(voiceEnabled){
+    btn.textContent='🔊 Voice';
+    btn.classList.add('on');
+    speakText('Voice interface activated.');
+  }else{
+    btn.textContent='🔇 Voice';
+    btn.classList.remove('on');
+    if('speechSynthesis' in window)window.speechSynthesis.cancel();
+  }
+}
+
+function speakText(text){
+  if(!voiceEnabled||!('speechSynthesis' in window))return;
+  // Cancel any ongoing speech so messages don't pile up
+  window.speechSynthesis.cancel();
+  var utter=new SpeechSynthesisUtterance(text);
+  if(jarvisVoice)utter.voice=jarvisVoice;
+  utter.rate=1.0;
+  utter.pitch=0.9;
+  utter.volume=0.8;
+  window.speechSynthesis.speak(utter);
+}
+
+function jarvis(msg){
+  tickerQueue.push(msg);
+  if(!tickerBusy)drainTicker();
+}
+function drainTicker(){
+  if(tickerQueue.length===0){tickerBusy=false;return}
+  tickerBusy=true;
+  var msg=tickerQueue.shift();
+  var el=document.getElementById('jarvis-ticker');
+  // Speak it
+  speakText(msg);
+  // Typewriter effect
+  var div=document.createElement('div');
+  div.className='msg';
+  div.innerHTML='<span class="prefix">JARVIS //</span><span class="text"></span>';
+  el.innerHTML='';
+  el.appendChild(div);
+  var textEl=div.querySelector('.text');
+  var i=0;
+  var typeInterval=setInterval(function(){
+    if(i<msg.length){textEl.textContent+=msg.charAt(i);i++}
+    else{clearInterval(typeInterval);setTimeout(drainTicker,2500)}
+  },25);
+}
+
+// ─── Drive Simulation Mode ───
+var driveActive=false;
+var drivePhase=0;
+var driveTimer=null;
+var driveStepTimer=null;
+
+// Drive script: sequence of {action, delay, message}
+// Each vehicle gets a slightly different flavor
+function getDriveScript(){
+  var v=currentVehicle;
+  if(v==='motorcycle')return [
+    {act:function(){setRPMSmooth(0)},delay:0,msg:'Drive simulation initiated. Starting '+v+' sequence.'},
+    {act:function(){toggleHeadlights()},delay:1500,msg:''},
+    {act:function(){setRPMSmooth(40)},delay:2000,msg:'Warming up engine. Idle RPM stabilized.'},
+    {act:function(){setRPMSmooth(80)},delay:3000,msg:'Pulling away. First gear engaged.'},
+    {act:function(){setRPMSmooth(140)},delay:3000,msg:'Accelerating through second gear. Throttle response nominal.'},
+    {act:function(){setRPMSmooth(200)},delay:3000,msg:'Third gear. Wind resistance increasing.'},
+    {act:function(){setRPMSmooth(260)},delay:3500,msg:'Approaching cruising speed. Lean angle optimal.'},
+    {act:function(){setRPMSmooth(220)},delay:3000,msg:'Easing off throttle. Approaching bend.'},
+    {act:function(){toggleBrakelights()},delay:1500,msg:'Braking for corner. Trail braking engaged.'},
+    {act:function(){setRPMSmooth(120)},delay:2500,msg:''},
+    {act:function(){toggleBrakelights()},delay:1500,msg:'Corner cleared. Accelerating out.'},
+    {act:function(){setRPMSmooth(240)},delay:3000,msg:'Back up to speed. All telemetry green.'},
+    {act:function(){setRPMSmooth(280)},delay:3000,msg:'Pushing into higher rev range. Temperature climbing.'},
+    {act:function(){toggleBrakelights()},delay:2000,msg:'Approaching destination. Decelerating.'},
+    {act:function(){setRPMSmooth(100)},delay:3000,msg:''},
+    {act:function(){setRPMSmooth(40)},delay:2500,msg:'Downshifting. Almost there, sir.'},
+    {act:function(){toggleBrakelights()},delay:1500,msg:''},
+    {act:function(){setRPMSmooth(0)},delay:2000,msg:'Arrived. Engine idle.'},
+    {act:function(){toggleHeadlights()},delay:2000,msg:'Headlight off. Drive simulation complete.'},
+  ];
+  if(v==='truck')return [
+    {act:function(){setRPMSmooth(0)},delay:0,msg:'Drive simulation initiated. Starting '+v+' sequence.'},
+    {act:function(){toggleHeadlights()},delay:1500,msg:''},
+    {act:function(){setRPMSmooth(30)},delay:2500,msg:'Diesel engine at operating temperature. Moving out.'},
+    {act:function(){setRPMSmooth(60)},delay:3000,msg:'First gear under load. Torque delivery steady.'},
+    {act:function(){setRPMSmooth(100)},delay:3500,msg:'Upshifting. Merging onto highway.'},
+    {act:function(){setRPMSmooth(160)},delay:3500,msg:'Cruise speed reached. Payload stable.'},
+    {act:function(){setRPMSmooth(180)},delay:3000,msg:'Maintaining lane. Fuel consumption: 14.2 L/100km.'},
+    {act:function(){toggleBrakelights()},delay:2000,msg:'Traffic ahead. Applying brakes.'},
+    {act:function(){setRPMSmooth(80)},delay:3000,msg:''},
+    {act:function(){setRPMSmooth(40)},delay:2500,msg:'Slowing further. Stop-and-go traffic.'},
+    {act:function(){toggleBrakelights()},delay:2000,msg:''},
+    {act:function(){setRPMSmooth(120)},delay:3000,msg:'Traffic clearing. Resuming speed.'},
+    {act:function(){setRPMSmooth(170)},delay:3500,msg:'Back to cruising. ETA updating.'},
+    {act:function(){toggleBrakelights()},delay:2500,msg:'Exit approaching. Decelerating.'},
+    {act:function(){setRPMSmooth(60)},delay:3000,msg:''},
+    {act:function(){setRPMSmooth(20)},delay:2500,msg:'Pulling into lot. Almost there.'},
+    {act:function(){toggleBrakelights()},delay:1500,msg:''},
+    {act:function(){setRPMSmooth(0)},delay:2000,msg:'Parked. Engine idle.'},
+    {act:function(){toggleHeadlights()},delay:2000,msg:'Systems standing by. Drive simulation complete.'},
+  ];
+  // Sedan default
+  return [
+    {act:function(){setRPMSmooth(0)},delay:0,msg:'Drive simulation initiated. Starting '+v+' sequence.'},
+    {act:function(){toggleHeadlights()},delay:1500,msg:''},
+    {act:function(){setRPMSmooth(30)},delay:2000,msg:'Engine started. All systems green.'},
+    {act:function(){setRPMSmooth(70)},delay:2500,msg:'Pulling out. First gear smooth.'},
+    {act:function(){setRPMSmooth(120)},delay:3000,msg:'Accelerating. Merging into traffic flow.'},
+    {act:function(){setRPMSmooth(180)},delay:3000,msg:'Highway speed reached. Cruise control engaged.'},
+    {act:function(){setRPMSmooth(200)},delay:3500,msg:'Holding steady at cruising RPM. Fuel efficiency optimal.'},
+    {act:function(){toggleBrakelights()},delay:2000,msg:'Vehicle ahead slowing. Adjusting speed.'},
+    {act:function(){setRPMSmooth(100)},delay:3000,msg:''},
+    {act:function(){toggleBrakelights()},delay:1500,msg:'Clear ahead. Accelerating.'},
+    {act:function(){setRPMSmooth(220)},delay:3000,msg:'Passing maneuver initiated.'},
+    {act:function(){setRPMSmooth(260)},delay:3000,msg:'Pass complete. Returning to lane.'},
+    {act:function(){setRPMSmooth(180)},delay:3000,msg:'Resuming cruise speed. ETA: 12 minutes.'},
+    {act:function(){toggleBrakelights()},delay:2500,msg:'Exit ahead. Decelerating.'},
+    {act:function(){setRPMSmooth(80)},delay:3000,msg:''},
+    {act:function(){setRPMSmooth(30)},delay:2500,msg:'Approaching destination. Almost there, sir.'},
+    {act:function(){toggleBrakelights()},delay:1500,msg:''},
+    {act:function(){setRPMSmooth(0)},delay:2000,msg:'Arrived. Engine at idle.'},
+    {act:function(){toggleHeadlights()},delay:2000,msg:'Drive simulation complete. All systems nominal.'},
+  ];
+}
+
+function setRPMSmooth(target){
+  // Animate RPM slider smoothly to target
+  if(driveStepTimer)clearInterval(driveStepTimer);
+  driveStepTimer=setInterval(function(){
+    var cur=localState.wheelRPM;
+    var diff=target-cur;
+    if(Math.abs(diff)<=2){
+      localState.wheelRPM=target;
+      document.getElementById('rpm-slider').value=target;
+      document.getElementById('rpm-value').textContent=target;
+      apiPut('wheels',{rpm:target});
+      clearInterval(driveStepTimer);driveStepTimer=null;
+      return;
+    }
+    var step=Math.ceil(Math.abs(diff)*0.08);
+    if(step<1)step=1;
+    var next=cur+(diff>0?step:-step);
+    localState.wheelRPM=next;
+    document.getElementById('rpm-slider').value=next;
+    document.getElementById('rpm-value').textContent=next;
+    apiPut('wheels',{rpm:next});
+  },50);
+}
+
+function toggleDriveMode(){
+  if(driveActive){stopDrive();return}
+  driveActive=true;
+  document.getElementById('btn-drive').classList.add('active');
+  document.getElementById('btn-drive').textContent='■ Stop';
+  jarvis('Understood. Initiating drive simulation for '+currentVehicle+'.');
+  var script=getDriveScript();
+  drivePhase=0;
+  var cumDelay=0;
+  var timers=[];
+  for(var i=0;i<script.length;i++){
+    (function(step,d){
+      var t=setTimeout(function(){
+        if(!driveActive)return;
+        step.act();
+        if(step.msg)jarvis(step.msg);
+        drivePhase++;
+        // If last step, auto-stop
+        if(drivePhase>=script.length){setTimeout(function(){stopDrive()},1500)}
+      },d);
+      timers.push(t);
+    })(script[i],cumDelay);
+    cumDelay+=script[i].delay;
+  }
+  // Store timers so we can cancel
+  driveTimer=timers;
+}
+
+function stopDrive(){
+  driveActive=false;
+  document.getElementById('btn-drive').classList.remove('active');
+  document.getElementById('btn-drive').textContent='▶ Drive';
+  if(driveTimer){for(var i=0;i<driveTimer.length;i++)clearTimeout(driveTimer[i]);driveTimer=null}
+  if(driveStepTimer){clearInterval(driveStepTimer);driveStepTimer=null}
+  // Cancel queued speech
+  if('speechSynthesis' in window)window.speechSynthesis.cancel();
+  tickerQueue=[];tickerBusy=false;
+  if(!localState.headlights&&!localState.brakelights&&localState.wheelRPM===0)return;
+  // Gracefully wind down
+  if(localState.brakelights){localState.brakelights=false;apiPut('brakelights',{on:false})}
+  if(localState.headlights){localState.headlights=false;apiPut('headlights',{on:false})}
+  setRPMSmooth(0);
+  jarvis('Drive simulation stopped. Returning to standby.');
 }
 
 // SSE
@@ -536,6 +794,7 @@ function animate(){
 
 buildSedan();
 animate();
+jarvis('Good evening, sir. Vehicle hologram interface online. All systems standing by.');
 window.addEventListener('resize',function(){camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setSize(window.innerWidth,window.innerHeight)});
 window.addEventListener('keydown',function(e){if(e.key==='Escape')closeInfoPanel()});
 </script>
